@@ -331,8 +331,20 @@ class MCPAgent:
                 break
             # Otherwise it's a step tuple, just consume it
             steps_taken += 1
-            tools_used_names.append(item[0].tool)
-        return final_result, steps_taken, tools_used_names
+            
+            # Handle both dict and object formats for tool access
+            action = item[0]
+            if isinstance(action, dict):
+                tool_name = action.get('tool', action.get('name', 'unknown_tool'))
+            elif hasattr(action, 'tool'):
+                tool_name = action.tool
+            elif hasattr(action, 'name'):
+                tool_name = action.name
+            else:
+                tool_name = str(action)
+            tools_used_names.append(tool_name)
+        
+        return final_result
 
     async def stream(
         self,
@@ -448,7 +460,19 @@ class MCPAgent:
                     # Process the output
                     if isinstance(next_step_output, AgentFinish):
                         logger.info(f"✅ Agent finished at step {step_num + 1}")
-                        result = next_step_output.return_values.get("output", "No output generated")
+                        raw_result = next_step_output.return_values.get("output", "No output generated")
+                        
+                        # Handle different output formats
+                        if isinstance(raw_result, list) and len(raw_result) > 0:
+                            # Extract text from structured response
+                            if isinstance(raw_result[0], dict) and 'text' in raw_result[0]:
+                                result = raw_result[0]['text']
+                            else:
+                                result = str(raw_result[0])
+                        elif isinstance(raw_result, str):
+                            result = raw_result
+                        else:
+                            result = str(raw_result)
                         break
 
                     # If it's actions/steps, add to intermediate steps and yield them
@@ -594,7 +618,7 @@ class MCPAgent:
         tools_used_names = []
         result = None
         try:
-            result, steps_taken, tools_used_names = await self._consume_and_return(generator)
+            result = await self._consume_and_return(generator)
         except Exception as e:
             success = False
             error = str(e)
